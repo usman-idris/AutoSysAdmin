@@ -1,0 +1,6 @@
+<Solution>
+  <Project Path="AutoSysAdmin.Application/AutoSysAdmin.Application.csproj" />
+  <Project Path="AutoSysAdmin.Core/AutoSysAdmin.Core.csproj" />
+  <Project Path="AutoSysAdmin.Infrastructure/AutoSysAdmin.Infrastructure.csproj" />
+  <Project Path="AutoSysAdmin.Web/AutoSysAdmin.Web.csproj" />
+</Solution>
