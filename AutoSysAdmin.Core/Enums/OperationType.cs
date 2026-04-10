@@ -1,8 +1,8 @@
-namespace AutoSysAdmin.Core.Enums;
-
-public enum OperationType
+namespace AutoSysAdmin.Core.Enums
 {
-    FileUpload,
+    public enum OperationType
+    {
+        FileUpload,
         FileDelete,
         FileCopy,
         FileMove,
@@ -10,11 +10,12 @@ public enum OperationType
         FolderCreate,
         FolderDelete,
         Encrypt,
-        Decrypt,
+        Decrypt,      // ← add
         Archive,
-        Extract,
+        Extract,      // ← add
         LogAnalysis,
         TaskCreated,
         TaskExecuted,
         TaskDeleted
+    }
 }

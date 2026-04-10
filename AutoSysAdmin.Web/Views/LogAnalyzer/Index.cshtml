@@ -1,0 +1,515 @@
+﻿@model AutoSysAdmin.Web.ViewModels.LogAnalyzerViewModel
+@{
+    ViewData["Title"] = "Log Analyzer";
+    var result = Model.Result;
+    var hasResult = result != null;
+    var displayLines = hasResult
+        ? (Model.ShowMatchesOnly
+            ? result!.Lines.Where(l => l.HasMatch).ToList()
+            : result!.Lines)
+        : Enumerable.Empty<AutoSysAdmin.Application.DTOs.LogLineDto>();
+}
+
+<div class="d-flex justify-content-between align-items-center mb-4">
+    <h5 class="fw-semibold mb-0">
+        <i class="fas fa-file-alt text-success me-2"></i>Log Analyzer
+    </h5>
+    @if (hasResult)
+    {
+        <small class="text-muted">
+            Analyzed in @result!.AnalysisDuration.TotalMilliseconds.ToString("F0") ms
+        </small>
+    }
+</div>
+
+<!-- ═══ INFO BANNER ═══ -->
+@if (TempData["Info"] != null)
+{
+    <div class="alert alert-info alert-dismissible fade show py-2" role="alert">
+        <i class="fas fa-info-circle me-2"></i>@TempData["Info"]
+        <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+    </div>
+}
+
+<div class="row g-4">
+
+    <!-- ═══ LEFT PANEL: Input ═══ -->
+    <div class="col-lg-4">
+
+        <!-- Pattern input -->
+        <div class="card shadow-sm mb-3">
+            <div class="card-header bg-white fw-semibold py-2">
+                <i class="fas fa-search me-2 text-success"></i>Pattern
+            </div>
+            <div class="card-body pb-2">
+
+                <!-- Presets -->
+                <label class="form-label small text-muted mb-1">Quick Presets</label>
+                <div class="d-flex flex-wrap gap-1 mb-3">
+                    @foreach (var preset in LogAnalyzerViewModel.Presets)
+                    {
+                        <button type="button"
+                                class="btn btn-outline-secondary btn-sm preset-btn"
+                                data-pattern="@preset.Pattern"
+                                title="@preset.Pattern">
+                            @preset.Label
+                        </button>
+                    }
+                </div>
+
+                <label class="form-label small text-muted mb-1">Custom Regex</label>
+                <input type="text" id="patternInput" class="form-control form-control-sm font-monospace"
+                       value="@Model.Pattern"
+                       placeholder="\bERROR\b" />
+                <div class="form-text">Case-insensitive. Standard .NET regex syntax.</div>
+            </div>
+        </div>
+
+        <!-- Log source -->
+        <div class="card shadow-sm mb-3">
+            <div class="card-header bg-white fw-semibold py-2">
+                <i class="fas fa-file-upload me-2 text-primary"></i>Log Source
+            </div>
+            <div class="card-body">
+
+                <!-- Tab toggle -->
+                <ul class="nav nav-pills nav-sm mb-3" id="sourceTab">
+                    <li class="nav-item">
+                        <button class="nav-link py-1 px-3 active" id="pasteTab"
+                                onclick="switchSource('paste')">
+                            <i class="fas fa-paste me-1"></i>Paste
+                        </button>
+                    </li>
+                    <li class="nav-item">
+                        <button class="nav-link py-1 px-3" id="uploadTab"
+                                onclick="switchSource('upload')">
+                            <i class="fas fa-upload me-1"></i>Upload
+                        </button>
+                    </li>
+                </ul>
+
+                <form asp-action="Analyze" method="post" enctype="multipart/form-data"
+                      id="analyzeForm">
+                    @Html.AntiForgeryToken()
+                    <input type="hidden" name="Pattern" id="hiddenPattern" value="@Model.Pattern" />
+                    <input type="hidden" name="ShowMatchesOnly"
+                           value="@Model.ShowMatchesOnly.ToString().ToLower()" />
+
+                    <!-- Paste area -->
+                    <div id="pasteSource">
+                        <textarea name="LogContent" id="logContentArea"
+                                  class="form-control font-monospace"
+                                  rows="12"
+                                  placeholder="Paste your log content here…"
+                                  style="font-size:0.78rem; resize:vertical;">@Model.LogContent</textarea>
+                        <div class="d-flex justify-content-between mt-1">
+                            <span class="form-text" id="lineCountLabel">
+                                @(string.IsNullOrWhiteSpace(Model.LogContent)
+                                                                ? ""
+                                                                : $"{Model.LogContent.Split('\n').Length:N0} lines")
+                            </span>
+                            <button type="button" class="btn btn-link btn-sm p-0 text-danger"
+                                    onclick="clearLog()">
+                                Clear
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Upload area -->
+                    <div id="uploadSource" class="d-none">
+                        <div class="border rounded p-3 text-center bg-light"
+                             id="dropZone"
+                             ondragover="event.preventDefault()"
+                             ondrop="handleDrop(event)">
+                            <i class="fas fa-cloud-upload-alt fa-2x text-muted mb-2 d-block"></i>
+                            <p class="mb-2 small text-muted">Drag &amp; drop a log file here, or</p>
+                            <label class="btn btn-outline-primary btn-sm">
+                                Browse File
+                                <input type="file" name="logFile" id="logFileInput"
+                                       class="d-none" accept=".log,.txt,.csv,.out,.err"
+                                       onchange="showFileName(this)" />
+                            </label>
+                            <div id="fileNameDisplay" class="mt-2 small text-success fw-semibold"></div>
+                        </div>
+                        <div class="form-text mt-1">
+                            Accepted: .log .txt .csv .out .err &nbsp;&bull;&nbsp; Max 5 MB
+                        </div>
+                        @if (Model.UploadedFileName != null)
+                        {
+                            <div class="alert alert-success py-1 mt-2 small">
+                                <i class="fas fa-check me-1"></i>
+                                Last upload: <strong>@Model.UploadedFileName</strong>
+                            </div>
+                        }
+                    </div>
+
+                    <!-- Submit -->
+                    <button type="submit" class="btn btn-success w-100 mt-3"
+                            onclick="syncPattern()">
+                        <i class="fas fa-search me-2"></i>Run Analysis
+                    </button>
+                </form>
+            </div>
+        </div>
+
+        <!-- Export (only when results exist) -->
+        @if (hasResult && result!.TotalMatches > 0)
+        {
+            <form asp-action="Export" method="post">
+                @Html.AntiForgeryToken()
+                <textarea name="logContent" class="d-none">@Model.LogContent</textarea>
+                <input type="hidden" name="pattern" value="@Model.Pattern" />
+                <button type="submit" class="btn btn-outline-success w-100">
+                    <i class="fas fa-file-export me-2"></i>Export Matches (.txt)
+                </button>
+            </form>
+        }
+    </div>
+
+    <!-- ═══ RIGHT PANEL: Results ═══ -->
+    <div class="col-lg-8">
+
+        <!-- Stats bar -->
+        @if (hasResult)
+        {
+            <div class="row g-3 mb-3">
+                <div class="col-6 col-md-3">
+                    <div class="card text-center shadow-sm border-0 bg-primary bg-opacity-10">
+                        <div class="card-body py-3">
+                            <div class="fs-4 fw-bold text-primary">
+                                @result!.TotalLines.ToString("N0")
+                            </div>
+                            <div class="small text-muted">Total Lines</div>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-6 col-md-3">
+                    <div class="card text-center shadow-sm border-0 bg-success bg-opacity-10">
+                        <div class="card-body py-3">
+                            <div class="fs-4 fw-bold text-success">
+                                @result.MatchedLines.ToString("N0")
+                            </div>
+                            <div class="small text-muted">Lines Matched</div>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-6 col-md-3">
+                    <div class="card text-center shadow-sm border-0 bg-warning bg-opacity-10">
+                        <div class="card-body py-3">
+                            <div class="fs-4 fw-bold text-warning">
+                                @result.TotalMatches.ToString("N0")
+                            </div>
+                            <div class="small text-muted">Total Matches</div>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-6 col-md-3">
+                    <div class="card text-center shadow-sm border-0 bg-info bg-opacity-10">
+                        <div class="card-body py-3">
+                            <div class="fs-4 fw-bold text-info">
+                                @result.MatchPercentage%
+                            </div>
+                            <div class="small text-muted">Match Rate</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Progress bar -->
+            <div class="mb-3">
+                <div class="progress" style="height:6px;" title="@result.MatchPercentage% of lines matched">
+                    <div class="progress-bar bg-success"
+                         style="width:@result.MatchPercentage%"></div>
+                </div>
+            </div>
+        }
+
+        <!-- Log output -->
+        <div class="card shadow-sm mb-3">
+            <div class="card-header bg-white py-2 d-flex justify-content-between align-items-center">
+                <span class="fw-semibold">
+                    <i class="fas fa-terminal me-2 text-secondary"></i>
+                    @if (hasResult)
+                    {
+                        <span>Results — <code class="text-success">@result!.Pattern</code></span>
+                    }
+                    else
+                    {
+                        <span>Output</span>
+                    }
+                </span>
+
+                @if (hasResult)
+                {
+                    <div class="form-check form-switch mb-0">
+                        <input class="form-check-input" type="checkbox" id="matchToggle"
+                               @(Model.ShowMatchesOnly ? "checked" : "")
+                               onchange="toggleMatchesOnly(this)" />
+                        <label class="form-check-label small text-muted" for="matchToggle">
+                            Matched lines only
+                        </label>
+                    </div>
+                }
+            </div>
+
+            <div class="card-body p-0">
+                @if (!hasResult)
+                {
+                    <div class="text-center text-muted py-5">
+                        <i class="fas fa-search fa-3x d-block mb-3 opacity-25"></i>
+                        <p class="mb-0">Paste or upload a log, enter a pattern, and click Run Analysis.</p>
+                    </div>
+                }
+                else if (!displayLines.Any())
+                {
+                    <div class="text-center text-muted py-5">
+                        <i class="fas fa-filter fa-2x d-block mb-2 opacity-25"></i>
+                        <p class="mb-0 small">No matches to display.</p>
+                    </div>
+                }
+                else
+                {
+                    <!-- Log lines -->
+                    <div class="log-output" id="logOutput">
+                        @foreach (var line in displayLines)
+                        {
+                            <div class="log-line @(line.HasMatch ? "log-match" : "")">
+                                <span class="log-ln">@line.LineNumber</span>
+                                <span class="log-text">
+                                    @foreach (var seg in line.Segments)
+                                    {
+                                        if (seg.IsMatch)
+                                        {
+                                            <mark class="log-highlight">@seg.Text</mark>
+                                        }
+                                        else
+                                        {
+                                            @seg.Text
+                                        }
+                                    }
+                                </span>
+                            </div>
+                        }
+                    </div>
+                }
+            </div>
+
+            @if (hasResult)
+            {
+                <div class="card-footer bg-white py-2 text-muted small d-flex justify-content-between">
+                    <span>
+                        Source: <strong>@result!.LogSource</strong>
+                    </span>
+                    <span>
+                        Showing @displayLines.Count() of @result.TotalLines lines
+                    </span>
+                </div>
+            }
+        </div>
+
+        <!-- Match frequency summary -->
+        @if (hasResult && result!.MatchSummary.Any())
+        {
+            <div class="card shadow-sm">
+                <div class="card-header bg-white fw-semibold py-2">
+                    <i class="fas fa-chart-bar me-2 text-warning"></i>
+                    Match Frequency
+                    <small class="text-muted fw-normal ms-2">
+                        (@result.MatchSummary.Count distinct value(s))
+                    </small>
+                </div>
+                <div class="card-body p-0">
+                    <div class="table-responsive">
+                        <table class="table table-hover align-middle mb-0 small">
+                            <thead class="table-light">
+                                <tr>
+                                    <th style="width:50%">Matched Value</th>
+                                    <th>Count</th>
+                                    <th>Frequency</th>
+                                    <th>Bar</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @{
+                                    var maxCount = result.MatchSummary.Values.Max();
+                                }
+                                @foreach (var kv in result.MatchSummary.Take(50))
+                                {
+                                    var pct = maxCount > 0
+                                    ? (int)Math.Round(kv.Value * 100.0 / maxCount)
+                                    : 0;
+                                    var freqPct = result.TotalMatches > 0
+                                    ? (kv.Value * 100.0 / result.TotalMatches).ToString("F1")
+                                    : "0";
+
+                                    <tr>
+                                        <td>
+                                            <code class="text-success small">@kv.Key</code>
+                                        </td>
+                                        <td class="fw-semibold">@kv.Value</td>
+                                        <td class="text-muted">@freqPct%</td>
+                                        <td style="min-width:120px;">
+                                            <div class="progress" style="height:8px;">
+                                                <div class="progress-bar bg-success"
+                                                     style="width:@pct%">
+                                                </div>
+                                            </div>
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                    @if (result.MatchSummary.Count > 50)
+                    {
+                        <div class="px-3 py-2 text-muted small border-top">
+                            Showing top 50 of @result.MatchSummary.Count distinct values.
+                            Export to see all.
+                        </div>
+                    }
+                </div>
+            </div>
+        }
+    </div>
+</div>
+
+@section Scripts {
+    <script>
+        // ── Pattern sync ──────────────────────────────────────────────────
+        function syncPattern() {
+            document.getElementById('hiddenPattern').value =
+                document.getElementById('patternInput').value;
+        }
+
+        // ── Preset buttons ────────────────────────────────────────────────
+        document.querySelectorAll('.preset-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                const p = btn.dataset.pattern;
+                document.getElementById('patternInput').value = p;
+                document.querySelectorAll('.preset-btn').forEach(b =>
+                    b.classList.remove('active', 'btn-secondary'));
+                btn.classList.add('active', 'btn-secondary');
+                btn.classList.remove('btn-outline-secondary');
+            });
+        });
+
+        // ── Source tab toggle ─────────────────────────────────────────────
+        function switchSource(tab) {
+            const isPaste = tab === 'paste';
+            document.getElementById('pasteSource').classList.toggle('d-none', !isPaste);
+            document.getElementById('uploadSource').classList.toggle('d-none', isPaste);
+            document.getElementById('pasteTab').classList.toggle('active', isPaste);
+            document.getElementById('uploadTab').classList.toggle('active', !isPaste);
+        }
+
+        // ── Line counter ──────────────────────────────────────────────────
+        document.getElementById('logContentArea')?.addEventListener('input', function () {
+            const lines = this.value ? this.value.split('\n').length : 0;
+            document.getElementById('lineCountLabel').textContent =
+                lines > 0 ? `${lines.toLocaleString()} lines` : '';
+        });
+
+        function clearLog() {
+            document.getElementById('logContentArea').value = '';
+            document.getElementById('lineCountLabel').textContent = '';
+        }
+
+        // ── File name display ─────────────────────────────────────────────
+        function showFileName(input) {
+            document.getElementById('fileNameDisplay').textContent =
+                input.files[0]?.name ?? '';
+        }
+
+        // ── Drag & drop ───────────────────────────────────────────────────
+        function handleDrop(event) {
+            event.preventDefault();
+            const file = event.dataTransfer.files[0];
+            if (!file) return;
+            const dt = new DataTransfer();
+            dt.items.add(file);
+            document.getElementById('logFileInput').files = dt.files;
+            document.getElementById('fileNameDisplay').textContent = file.name;
+        }
+
+        // ── Matches-only toggle (re-submits form) ─────────────────────────
+        function toggleMatchesOnly(checkbox) {
+            document.querySelector('[name="ShowMatchesOnly"]').value =
+                checkbox.checked ? 'true' : 'false';
+            syncPattern();
+            document.getElementById('analyzeForm').submit();
+        }
+    </script>
+}
+
+<style>
+    /* ── Log output panel ──────────────────────────────────────────── */
+    .log-output {
+        font-family: 'Consolas', 'Courier New', monospace;
+        font-size: 0.78rem;
+        max-height: 480px;
+        overflow-y: auto;
+        background: #0d1117;
+        color: #c9d1d9;
+    }
+
+    .log-line {
+        display: flex;
+        padding: 1px 0;
+        border-bottom: 1px solid #1c2128;
+        transition: background-color 0.1s;
+    }
+
+        .log-line:hover {
+            background: #161b22;
+        }
+
+    .log-match {
+        background: #0d2a1a !important;
+    }
+
+        .log-match:hover {
+            background: #0f3320 !important;
+        }
+
+    .log-ln {
+        min-width: 52px;
+        padding: 2px 10px 2px 6px;
+        color: #484f58;
+        user-select: none;
+        text-align: right;
+        border-right: 1px solid #1c2128;
+        flex-shrink: 0;
+    }
+
+    .log-text {
+        padding: 2px 10px;
+        white-space: pre-wrap;
+        word-break: break-all;
+        flex-grow: 1;
+    }
+
+    .log-highlight {
+        background-color: #bb8009;
+        color: #fff;
+        border-radius: 2px;
+        padding: 0 2px;
+        font-weight: 600;
+    }
+
+    /* ── Preset button active state ─────────────────────────────────── */
+    .preset-btn {
+        font-size: 0.72rem;
+        padding: 2px 8px;
+    }
+
+    /* ── Drop zone ──────────────────────────────────────────────────── */
+    #dropZone {
+        transition: border-color 0.2s, background 0.2s;
+        cursor: pointer;
+    }
+
+        #dropZone:hover {
+            border-color: #0d6efd !important;
+            background: #f0f4ff !important;
+        }
+</style>
