@@ -1,0 +1,69 @@
+﻿@{
+    var ctrl = ViewContext.RouteData.Values["controller"]?.ToString() ?? "";
+}
+
+<nav class="sidebar bg-dark text-white d-flex flex-column flex-shrink-0"
+     style="width: 240px; min-height: 100vh;">
+
+    <!-- Brand -->
+    <div class="p-3 text-center bg-primary">
+        <i class="fas fa-server fa-2x mb-1 d-block"></i>
+        <span class="fw-bold fs-6">AutoSysAdmin</span>
+    </div>
+
+    <!-- Nav links -->
+    <ul class="nav flex-column mt-1 flex-grow-1 px-2">
+        <li class="nav-item">
+            <a asp-controller="Dashboard" asp-action="Index"
+               class="nav-link text-white rounded py-2 px-3 mb-1 @(ctrl == "Dashboard" ? "sidebar-active" : "")">
+                <i class="fas fa-tachometer-alt me-2 fa-fw"></i>Dashboard
+            </a>
+        </li>
+        <li class="nav-item">
+            <a asp-controller="FileManager" asp-action="Index"
+               class="nav-link text-white rounded py-2 px-3 mb-1 @(ctrl == "FileManager" ? "sidebar-active" : "")">
+                <i class="fas fa-folder-open me-2 fa-fw text-warning"></i>File Manager
+            </a>
+        </li>
+        <li class="nav-item">
+            <a asp-controller="Encryption" asp-action="Index"
+               class="nav-link text-white rounded py-2 px-3 mb-1 @(ctrl == "Encryption" ? "sidebar-active" : "")">
+                <i class="fas fa-lock me-2 fa-fw text-info"></i>Encryption
+            </a>
+        </li>
+        <li class="nav-item">
+            <a asp-controller="LogAnalyzer" asp-action="Index"
+               class="nav-link text-white rounded py-2 px-3 mb-1 @(ctrl == "LogAnalyzer" ? "sidebar-active" : "")">
+                <i class="fas fa-file-alt me-2 fa-fw text-success"></i>Log Analyzer
+            </a>
+        </li>
+        <li class="nav-item">
+            <a asp-controller="TaskScheduler" asp-action="Index"
+               class="nav-link text-white rounded py-2 px-3 mb-1 @(ctrl == "TaskScheduler" ? "sidebar-active" : "")">
+                <i class="fas fa-clock me-2 fa-fw text-warning"></i>Task Scheduler
+            </a>
+        </li>
+        <li class="nav-item">
+            <a asp-controller="OperationLog" asp-action="Index"
+               class="nav-link text-white rounded py-2 px-3 mb-1 @(ctrl == "OperationLog" ? "sidebar-active" : "")">
+                <i class="fas fa-history me-2 fa-fw text-secondary"></i>Operation Logs
+            </a>
+        </li>
+
+        <li class="mt-3 px-3">
+            <hr class="border-secondary my-0" />
+        </li>
+
+        <li class="nav-item mt-2">
+            <a href="/hangfire" target="_blank"
+               class="nav-link text-white-50 rounded py-2 px-3 mb-1">
+                <i class="fas fa-cogs me-2 fa-fw"></i>Hangfire Jobs
+                <i class="fas fa-external-link-alt ms-1 small"></i>
+            </a>
+        </li>
+    </ul>
+
+    <div class="p-3 text-center text-secondary small border-top border-secondary">
+        v1.0 &bull; MSc Project
+    </div>
+</nav>

@@ -1,31 +1,64 @@
-html {
-  font-size: 14px;
+/* ── Sidebar ──────────────────────────────────────── */
+.sidebar {
+    transition: width 0.2s ease;
 }
 
-@media (min-width: 768px) {
-  html {
-    font-size: 16px;
-  }
+    .sidebar .nav-link {
+        font-size: 0.9rem;
+        transition: background-color 0.15s ease;
+    }
+
+        .sidebar .nav-link:hover {
+            background-color: rgba(255, 255, 255, 0.08) !important;
+        }
+
+.sidebar-active {
+    background-color: rgba(255, 255, 255, 0.15) !important;
+    border-left: 3px solid #0d6efd;
+    padding-left: calc(1rem - 3px) !important;
 }
 
-.btn:focus, .btn:active:focus, .btn-link.nav-link:focus, .form-control:focus, .form-check-input:focus {
-  box-shadow: 0 0 0 0.1rem white, 0 0 0 0.25rem #258cfb;
+/* ── Page transitions ─────────────────────────────── */
+main {
+    animation: fadeUp 0.18s ease-out;
 }
 
-html {
-  position: relative;
-  min-height: 100%;
+@keyframes fadeUp {
+    from {
+        opacity: 0;
+        transform: translateY(6px);
+    }
+
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
 }
 
-body {
-  margin-bottom: 60px;
+/* ── File Table ───────────────────────────────────── */
+.file-table tbody tr {
+    cursor: default;
 }
 
-.form-floating > .form-control-plaintext::placeholder, .form-floating > .form-control::placeholder {
-  color: var(--bs-secondary-color);
-  text-align: end;
+    .file-table tbody tr:hover {
+        background-color: #f8f9ff;
+    }
+
+.file-table td, .file-table th {
+    padding: 0.65rem 0.75rem;
 }
 
-.form-floating > .form-control-plaintext:focus::placeholder, .form-floating > .form-control:focus::placeholder {
-  text-align: start;
+/* ── Cards ────────────────────────────────────────── */
+.card {
+    border: 1px solid #e3e8ef;
+    border-radius: 0.5rem;
+}
+
+.card-header {
+    border-bottom: 1px solid #e3e8ef;
+}
+
+/* ── Alerts ───────────────────────────────────────── */
+.alert {
+    border-radius: 0.4rem;
 }

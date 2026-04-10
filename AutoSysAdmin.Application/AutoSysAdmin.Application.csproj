@@ -1,5 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.Hosting" Version="2.3.9" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="..\AutoSysAdmin.Core\AutoSysAdmin.Core.csproj" />
     <ProjectReference Include="..\AutoSysAdmin.Infrastructure\AutoSysAdmin.Infrastructure.csproj" />
   </ItemGroup>

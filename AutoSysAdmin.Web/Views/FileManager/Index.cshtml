@@ -1,0 +1,348 @@
+﻿@model AutoSysAdmin.Web.ViewModels.FileManagerViewModel
+@{
+    ViewData["Title"] = "File Manager";
+}
+
+<!-- Header row -->
+<div class="d-flex justify-content-between align-items-start mb-3 flex-wrap gap-2">
+    <div>
+        <h5 class="mb-1 fw-semibold">
+            <i class="fas fa-folder-open text-warning me-2"></i>File Manager
+        </h5>
+
+        <!-- Breadcrumb -->
+        <nav aria-label="breadcrumb">
+            <ol class="breadcrumb mb-0 small">
+                <li class="breadcrumb-item">
+                    <a asp-action="Index" asp-route-path="">
+                        <i class="fas fa-home"></i> uploads
+                    </a>
+                </li>
+                @{
+                    for (int i = 0; i < Model.BreadcrumbParts.Count; i++)
+                    {
+                        var crumbPath = string.Join(
+                        System.IO.Path.DirectorySeparatorChar.ToString(),
+                        Model.BreadcrumbParts.Take(i + 1));
+
+                        if (i == Model.BreadcrumbParts.Count - 1)
+                        {
+                            <li class="breadcrumb-item active fw-semibold">
+                                @Model.BreadcrumbParts[i]
+                            </li>
+                        }
+                        else
+                        {
+                            <li class="breadcrumb-item">
+                                <a asp-action="Index" asp-route-path="@crumbPath">
+                                    @Model.BreadcrumbParts[i]
+                                </a>
+                            </li>
+                        }
+                    }
+                }
+            </ol>
+        </nav>
+    </div>
+
+    <!-- Toolbar -->
+    <div class="d-flex gap-2 flex-wrap">
+        @if (Model.BreadcrumbParts.Count > 0)
+        {
+            <a asp-action="Index" asp-route-path="@Model.ParentPath"
+               class="btn btn-outline-secondary btn-sm">
+                <i class="fas fa-arrow-up me-1"></i>Up
+            </a>
+        }
+        <button class="btn btn-primary btn-sm"
+                data-bs-toggle="modal" data-bs-target="#uploadModal">
+            <i class="fas fa-upload me-1"></i>Upload Files
+        </button>
+        <button class="btn btn-success btn-sm"
+                data-bs-toggle="modal" data-bs-target="#newFolderModal">
+            <i class="fas fa-folder-plus me-1"></i>New Folder
+        </button>
+    </div>
+</div>
+
+<!-- File Table -->
+<div class="card shadow-sm">
+    <div class="card-header bg-white d-flex justify-content-between align-items-center py-2">
+        <small class="text-muted">
+            <i class="fas fa-info-circle me-1"></i>
+            @Model.Items.Count(x => x.IsDirectory) folder(s) &nbsp;&bull;&nbsp;
+            @Model.Items.Count(x => !x.IsDirectory) file(s)
+        </small>
+        <small class="text-muted">
+            <code class="text-primary">/uploads/@Model.CurrentPath</code>
+        </small>
+    </div>
+
+    <div class="card-body p-0">
+        <div class="table-responsive">
+            <table class="table table-hover align-middle mb-0 file-table">
+                <thead class="table-light">
+                    <tr>
+                        <th style="width:42%">Name</th>
+                        <th>Type</th>
+                        <th>Size</th>
+                        <th>Modified</th>
+                        <th class="text-end pe-3">Actions</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @if (!Model.Items.Any())
+                    {
+                        <tr>
+                            <td colspan="5" class="text-center text-muted py-5">
+                                <i class="fas fa-folder-open fa-3x d-block mb-2 opacity-25"></i>
+                                This folder is empty
+                            </td>
+                        </tr>
+                    }
+
+                    @foreach (var item in Model.Items)
+                    {
+                        <tr>
+                            <td class="ps-3">
+                                <i class="fas @item.IconClass me-2"></i>
+                                @if (item.IsDirectory)
+                                {
+                                    <a asp-action="Index" asp-route-path="@item.RelativePath"
+                                       class="text-decoration-none fw-medium">
+                                        @item.Name
+                                    </a>
+                                }
+                                else
+                                {
+                                    <span>@item.Name</span>
+                                }
+                            </td>
+                            <td>
+                                <span class="badge @(item.IsDirectory ? "bg-warning text-dark" : "bg-light text-dark border") small">
+                                    @(item.IsDirectory ? "Folder" : (string.IsNullOrEmpty(item.Extension) ? "File" : item.Extension.ToUpper()))
+                                </span>
+                            </td>
+                            <td class="text-muted small">@item.FormattedSize</td>
+                            <td class="text-muted small">
+                                @item.LastModified.ToString("dd MMM yyyy HH:mm")
+                            </td>
+                            <td class="text-end pe-3">
+                                <div class="btn-group btn-group-sm">
+                                    @if (!item.IsDirectory)
+                                    {
+                                        <a asp-action="Download"
+                                           asp-route-itemPath="@item.RelativePath"
+                                           class="btn btn-outline-primary" title="Download">
+                                            <i class="fas fa-download"></i>
+                                        </a>
+                                    }
+                                    <button class="btn btn-outline-secondary" title="Copy"
+                                            onclick="openModal('copy','@item.RelativePath','@Html.Raw(item.Name.Replace("'", "\\'"))')">
+                                        <i class="fas fa-copy"></i>
+                                    </button>
+                                    <button class="btn btn-outline-warning" title="Move"
+                                            onclick="openModal('move','@item.RelativePath','@Html.Raw(item.Name.Replace("'", "\\'"))')">
+                                        <i class="fas fa-arrows-alt"></i>
+                                    </button>
+                                    <button class="btn btn-outline-danger" title="Delete"
+                                            onclick="openModal('delete','@item.RelativePath','@Html.Raw(item.Name.Replace("'", "\\'"))')">
+                                        <i class="fas fa-trash"></i>
+                                    </button>
+                                </div>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+<!-- ═══════════════ MODALS ═══════════════ -->
+<!-- Upload -->
+<div class="modal fade" id="uploadModal" tabindex="-1">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title">
+                    <i class="fas fa-upload me-2 text-primary"></i>Upload Files
+                </h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <form asp-action="Upload" method="post" enctype="multipart/form-data">
+                @Html.AntiForgeryToken()
+                <input type="hidden" name="currentPath" value="@Model.CurrentPath" />
+                <div class="modal-body">
+                    <label class="form-label">Select file(s)</label>
+                    <input type="file" name="files" class="form-control" multiple required />
+                    <div class="form-text mt-1">Multiple files can be selected at once.</div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+                    <button type="submit" class="btn btn-primary">
+                        <i class="fas fa-upload me-1"></i>Upload
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<!-- New Folder -->
+<div class="modal fade" id="newFolderModal" tabindex="-1">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title">
+                    <i class="fas fa-folder-plus me-2 text-success"></i>New Folder
+                </h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <form asp-action="CreateFolder" method="post">
+                @Html.AntiForgeryToken()
+                <input type="hidden" name="currentPath" value="@Model.CurrentPath" />
+                <div class="modal-body">
+                    <label class="form-label">Folder Name</label>
+                    <input type="text" name="folderName" class="form-control"
+                           placeholder="e.g. reports" pattern="[^<>:/\\|?*]+"
+                           title="No special characters" required />
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+                    <button type="submit" class="btn btn-success">
+                        <i class="fas fa-folder-plus me-1"></i>Create
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<!-- Delete -->
+<div class="modal fade" id="deleteModal" tabindex="-1">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header bg-danger text-white">
+                <h5 class="modal-title">
+                    <i class="fas fa-trash me-2"></i>Confirm Delete
+                </h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+            </div>
+            <form asp-action="Delete" method="post">
+                @Html.AntiForgeryToken()
+                <input type="hidden" name="itemPath" id="deleteItemPath" />
+                <input type="hidden" name="currentPath" value="@Model.CurrentPath" />
+                <div class="modal-body">
+                    <p>Delete <strong id="deleteItemName"></strong>?</p>
+                    <p class="text-danger small mb-0">
+                        <i class="fas fa-exclamation-triangle me-1"></i>
+                        This action cannot be undone.
+                    </p>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+                    <button type="submit" class="btn btn-danger">
+                        <i class="fas fa-trash me-1"></i>Delete
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<!-- Copy -->
+<div class="modal fade" id="copyModal" tabindex="-1">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title">
+                    <i class="fas fa-copy me-2 text-secondary"></i>Copy Item
+                </h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <form asp-action="Copy" method="post">
+                @Html.AntiForgeryToken()
+                <input type="hidden" name="sourcePath" id="copySourcePath" />
+                <input type="hidden" name="currentPath" value="@Model.CurrentPath" />
+                <div class="modal-body">
+                    <p class="mb-3">
+                        Copying: <strong id="copyItemName" class="text-primary"></strong>
+                    </p>
+                    <label class="form-label">
+                        Destination Path
+                        <small class="text-muted">(relative to uploads root — leave blank for root)</small>
+                    </label>
+                    <input type="text" name="destinationPath" class="form-control"
+                           placeholder="e.g. reports/2024" />
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+                    <button type="submit" class="btn btn-primary">
+                        <i class="fas fa-copy me-1"></i>Copy Here
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<!-- Move -->
+<div class="modal fade" id="moveModal" tabindex="-1">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title">
+                    <i class="fas fa-arrows-alt me-2 text-warning"></i>Move Item
+                </h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <form asp-action="Move" method="post">
+                @Html.AntiForgeryToken()
+                <input type="hidden" name="sourcePath" id="moveSourcePath" />
+                <input type="hidden" name="currentPath" value="@Model.CurrentPath" />
+                <div class="modal-body">
+                    <p class="mb-3">
+                        Moving: <strong id="moveItemName" class="text-warning"></strong>
+                    </p>
+                    <label class="form-label">
+                        Destination Path
+                        <small class="text-muted">(relative to uploads root — leave blank for root)</small>
+                    </label>
+                    <input type="text" name="destinationPath" class="form-control"
+                           placeholder="e.g. archive/old" />
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+                    <button type="submit" class="btn btn-warning">
+                        <i class="fas fa-arrows-alt me-1"></i>Move Here
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+@section Scripts {
+    <script>
+        const modals = {
+            delete: new bootstrap.Modal(document.getElementById('deleteModal')),
+            copy:   new bootstrap.Modal(document.getElementById('copyModal')),
+            move:   new bootstrap.Modal(document.getElementById('moveModal'))
+        };
+
+        function openModal(type, path, name) {
+            if (type === 'delete') {
+                document.getElementById('deleteItemPath').value = path;
+                document.getElementById('deleteItemName').textContent = name;
+            } else if (type === 'copy') {
+                document.getElementById('copySourcePath').value = path;
+                document.getElementById('copyItemName').textContent = name;
+            } else if (type === 'move') {
+                document.getElementById('moveSourcePath').value = path;
+                document.getElementById('moveItemName').textContent = name;
+            }
+            modals[type].show();
+        }
+    </script>
+}

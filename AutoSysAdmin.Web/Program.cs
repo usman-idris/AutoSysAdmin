@@ -1,5 +1,5 @@
+using AutoSysAdmin.Application.Interfaces;   // ← updated namespace
 using AutoSysAdmin.Application.Services;
-using AutoSysAdmin.Core.Interfaces.Services;
 using AutoSysAdmin.Infrastructure.Data;
 using AutoSysAdmin.Infrastructure.UnitOfWork;
 using Hangfire;
@@ -8,65 +8,50 @@ using Microsoft.EntityFrameworkCore;
 
 var builder = WebApplication.CreateBuilder(args);
 
-// Add services to the container.
 builder.Services.AddControllersWithViews();
 
-// ── EF Core ──────────────────────────────────────────────────────────
+// EF Core
 builder.Services.AddDbContext<AppDbContext>(options =>
-    options.UseSqlServer(builder.Configuration.GetConnectionString("DefaultConnection"))
-);
+    options.UseSqlServer(builder.Configuration.GetConnectionString("DefaultConnection")));
 
-// ── Repository & Unit of Work ─────────────────────────────────────────
+// Repository & Unit of Work
 builder.Services.AddScoped<IUnitOfWork, UnitOfWork>();
 
-// ── Application Services ──────────────────────────────────────────────
-builder.Services.AddScoped<IFileManagerService, FileManagerService>();
-builder.Services.AddScoped<IEncryptionService, EncryptionService>();
-builder.Services.AddScoped<ILogAnalyzerService, LogAnalyzerService>();
-builder.Services.AddScoped<ITaskSchedulerService, TaskSchedulerService>();
+// Application Services
 builder.Services.AddScoped<IOperationLogService, OperationLogService>();
+builder.Services.AddScoped<IFileManagerService, FileManagerService>();
+builder.Services.AddScoped<IEncryptionService, EncryptionService>();      // Phase 3
+builder.Services.AddScoped<ILogAnalyzerService, LogAnalyzerService>();    // Phase 4
+builder.Services.AddScoped<ITaskSchedulerService, TaskSchedulerService>(); // Phase 5
 
-// ── Hangfire ──────────────────────────────────────────────────────────
-builder.Services.AddHangfire(config =>
-    config
-        .SetDataCompatibilityLevel(CompatibilityLevel.Version_180)
-        .UseSimpleAssemblyNameTypeSerializer()
-        .UseRecommendedSerializerSettings()
-        .UseSqlServerStorage(builder.Configuration.GetConnectionString("HangfireConnection"))
-);
-
+// Hangfire
+builder.Services.AddHangfire(config => config
+    .SetDataCompatibilityLevel(CompatibilityLevel.Version_180)
+    .UseSimpleAssemblyNameTypeSerializer()
+    .UseRecommendedSerializerSettings()
+    .UseSqlServerStorage(builder.Configuration.GetConnectionString("HangfireConnection")));
 builder.Services.AddHangfireServer();
 
-// ─────────────────────────────────────────────────────────────────────
 var app = builder.Build();
 
-// ── Auto-run Migrations ───────────────────────────────────────────────
+// Auto-migrate
 using (var scope = app.Services.CreateScope())
-{
-    var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-    db.Database.Migrate();
-}
+    scope.ServiceProvider.GetRequiredService<AppDbContext>().Database.Migrate();
 
-// Configure the HTTP request pipeline.
 if (!app.Environment.IsDevelopment())
 {
     app.UseExceptionHandler("/Home/Error");
-    // The default HSTS value is 30 days. You may want to change this for production scenarios, see https://aka.ms/aspnetcore-hsts.
     app.UseHsts();
 }
 
 app.UseHttpsRedirection();
 app.UseStaticFiles();
 app.UseRouting();
-
 app.UseAuthorization();
-
-// ── Hangfire Dashboard ────────────────────────────────────────────────
 app.UseHangfireDashboard("/hangfire");
 
-app.MapStaticAssets();
-
-app.MapControllerRoute(name: "default", pattern: "{controller=Dashboard}/{action=Index}/{id?}")
-    .WithStaticAssets();
+app.MapControllerRoute(
+    name: "default",
+    pattern: "{controller=Dashboard}/{action=Index}/{id?}");
 
 app.Run();
