@@ -2,7 +2,7 @@
 using AutoSysAdmin.Core.Entities;
 using AutoSysAdmin.Core.Enums;
 using AutoSysAdmin.Infrastructure.UnitOfWork;
-using Microsoft.Extensions.Hosting;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.Configuration;
 using System.IO.Compression;
 using System.Security.Cryptography;
@@ -12,7 +12,7 @@ namespace AutoSysAdmin.Application.Services
 {
     public class EncryptionService : IEncryptionService
     {
-        private readonly string _rootPath;
+        private readonly ManagedFileStorage _storage;
         private readonly IUnitOfWork _uow;
         private readonly IOperationLogService _logService;
 
@@ -24,7 +24,7 @@ namespace AutoSysAdmin.Application.Services
         private const int IvSize = 16;         // bytes
 
         public EncryptionService(
-            IHostEnvironment env,
+            IWebHostEnvironment env,
             IConfiguration config,
             IUnitOfWork uow,
             IOperationLogService logService)
@@ -32,26 +32,14 @@ namespace AutoSysAdmin.Application.Services
             _uow = uow;
             _logService = logService;
 
-            var relativePath = config["FileStorage:RootPath"] ?? "wwwroot/uploads";
-            _rootPath = Path.IsPathRooted(relativePath)
-                ? relativePath
-                : Path.Combine(env.ContentRootPath, relativePath);
-
-            Directory.CreateDirectory(_rootPath);
+            _storage = new ManagedFileStorage(env, config);
         }
 
-        // ── Path Helper ───────────────────────────────────────────────
-
-        private string Resolve(string relativePath)
-        {
-            var full = Path.GetFullPath(Path.Combine(_rootPath, relativePath));
-            if (!full.StartsWith(_rootPath, StringComparison.OrdinalIgnoreCase))
-                throw new UnauthorizedAccessException("Access denied: path traversal detected.");
-            return full;
-        }
+        private string Resolve(string? relativePath, bool allowRoot = false)
+            => _storage.Resolve(relativePath, allowRoot);
 
         private string ToRelative(string fullPath)
-            => Path.GetRelativePath(_rootPath, fullPath);
+            => _storage.Relative(fullPath);
 
         // ── Key Derivation ────────────────────────────────────────────
 
@@ -77,9 +65,9 @@ namespace AutoSysAdmin.Application.Services
         public async Task<string> EncryptFileAsync(string inputRelativePath, string password)
         {
             var inputPath = Resolve(inputRelativePath);
-            var outputPath = inputPath + ".enc";
-            var outputRel = ToRelative(outputPath);
             var fileName = Path.GetFileName(inputPath);
+            var outputPath = _storage.Child(Path.GetDirectoryName(inputPath)!, fileName + ".enc");
+            var outputRel = ToRelative(outputPath);
 
             try
             {
@@ -169,7 +157,7 @@ namespace AutoSysAdmin.Application.Services
                 ? fileName[..^4]
                 : fileName + ".decrypted";
 
-            var outputPath = Path.Combine(Path.GetDirectoryName(inputPath)!, outputName);
+            var outputPath = _storage.Child(Path.GetDirectoryName(inputPath)!, outputName);
             var outputRel = ToRelative(outputPath);
 
             try
@@ -261,13 +249,15 @@ namespace AutoSysAdmin.Application.Services
         {
             var sourcePath = Resolve(directoryRelativePath);
             var dirName = Path.GetFileName(sourcePath.TrimEnd(Path.DirectorySeparatorChar));
-            var outputPath = sourcePath.TrimEnd(Path.DirectorySeparatorChar) + ".zip";
+            var outputPath = Resolve(ToRelative(sourcePath) + ".zip");
             var outputRel = ToRelative(outputPath);
 
             try
             {
                 if (!Directory.Exists(sourcePath))
                     throw new DirectoryNotFoundException("Source directory not found.");
+
+                ManagedFileStorage.CheckTree(sourcePath);
 
                 if (File.Exists(outputPath))
                     File.Delete(outputPath);
@@ -327,7 +317,7 @@ namespace AutoSysAdmin.Application.Services
             string archiveRelativePath, string destinationRelativePath)
         {
             var archivePath = Resolve(archiveRelativePath);
-            var destPath = Resolve(destinationRelativePath);
+            var destPath = Resolve(destinationRelativePath, allowRoot: true);
             var fileName = Path.GetFileName(archivePath);
 
             try
@@ -338,7 +328,20 @@ namespace AutoSysAdmin.Application.Services
                 Directory.CreateDirectory(destPath);
 
                 await Task.Run(() =>
-                    ZipFile.ExtractToDirectory(archivePath, destPath, overwriteFiles: true));
+                {
+                    using var archive = ZipFile.OpenRead(archivePath);
+                    foreach (var entry in archive.Entries)
+                    {
+                        if (Path.IsPathRooted(entry.FullName) || entry.FullName.Contains(':'))
+                            throw new InvalidDataException("Archive entries must use relative file paths.");
+
+                        var target = Resolve(Path.Combine(ToRelative(destPath), entry.FullName), allowRoot: true);
+                        if (!ManagedFileStorage.Contains(destPath, target))
+                            throw new InvalidDataException("Archive entries must stay within the destination directory.");
+                    }
+
+                    archive.ExtractToDirectory(destPath, overwriteFiles: true);
+                });
 
                 await _uow.EncryptionRecords.AddAsync(new EncryptionRecord
                 {
