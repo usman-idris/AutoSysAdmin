@@ -9,8 +9,7 @@
     </h5>
     <small class="text-muted">
         <i class="fas fa-shield-alt me-1 text-success"></i>
-        AES-256-CBC &nbsp;&bull;&nbsp; PBKDF2-SHA256 &nbsp;&bull;&nbsp;
-        100,000 iterations
+        Authenticated file encryption
     </small>
 </div>
 
@@ -26,7 +25,7 @@
             </div>
             <div class="card-body">
                 <p class="text-muted small mb-3">
-                    Encrypts any file using AES-256-CBC. The output is saved as
+                    Encrypts a file and adds an integrity check. The output is saved as
                     <code>filename.ext.enc</code> alongside the original.
                 </p>
                 <form asp-action="Encrypt" method="post">
@@ -113,6 +112,10 @@
                                 <i class="fas fa-eye"></i>
                             </button>
                         </div>
+                    </div>
+                    <div class="form-check mb-3">
+                        <input type="checkbox" class="form-check-input" id="legacyFormat" name="legacyFormat" value="true" />
+                        <label class="form-check-label" for="legacyFormat">Read a trusted legacy file</label>
                     </div>
                     <button type="submit" class="btn btn-success w-100">
                         <i class="fas fa-unlock me-2"></i>Decrypt File

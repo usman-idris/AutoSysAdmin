@@ -10,7 +10,7 @@ An ASP.NET Core MVC project for experimenting with system-administration tools. 
 - Operation logging. The scheduler service is a stub.
 - Entity Framework Core persistence and Hangfire SQL Server integration.
 
-AutoSysAdmin is a single-user local demo. Run it on a trusted machine with disposable files. Keep it off shared servers, reverse proxies, and public networks. The file-encryption format uses legacy AES-CBC without authentication.
+AutoSysAdmin is a single-user local demo. Run it on a trusted machine with disposable files. Keep it off shared servers, reverse proxies, and public networks.
 
 ## Technology
 
@@ -38,6 +38,12 @@ dotnet run --project AutoSysAdmin.Web/AutoSysAdmin.Web.csproj
 ```
 
 Open the localhost URL printed by the app. The demo accepts requests from loopback addresses and assumes a single trusted local operator.
+
+## Encrypted files
+
+New `.enc` files use the `ASA2` format. AutoSysAdmin authenticates the header and ciphertext before decrypting, and replaces the destination only after writing and validating the complete output. Use a long, unique passphrase and keep a separate copy of important files.
+
+To open an older `ASAE` file you created and still trust, select **Read a trusted legacy file** in **Decrypt File**. Legacy files lack an integrity check. Keep the original encrypted file until you have checked the decrypted contents and can re-encrypt them in the new format.
 
 ## Solution layout
 

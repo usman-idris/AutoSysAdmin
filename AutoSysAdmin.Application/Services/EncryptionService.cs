@@ -5,8 +5,6 @@ using AutoSysAdmin.Infrastructure.UnitOfWork;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.Configuration;
 using System.IO.Compression;
-using System.Security.Cryptography;
-using System.Text;
 
 namespace AutoSysAdmin.Application.Services
 {
@@ -15,13 +13,6 @@ namespace AutoSysAdmin.Application.Services
         private readonly ManagedFileStorage _storage;
         private readonly IUnitOfWork _uow;
         private readonly IOperationLogService _logService;
-
-        // AES constants
-        private const int KeySize = 256;       // bits
-        private const int BlockSize = 128;     // bits
-        private const int Iterations = 100_000;
-        private const int SaltSize = 16;       // bytes
-        private const int IvSize = 16;         // bytes
 
         public EncryptionService(
             IWebHostEnvironment env,
@@ -41,25 +32,6 @@ namespace AutoSysAdmin.Application.Services
         private string ToRelative(string fullPath)
             => _storage.Relative(fullPath);
 
-        // ── Key Derivation ────────────────────────────────────────────
-
-        private static (byte[] key, byte[] iv, byte[] salt) DeriveKeyAndIv(
-            string password, byte[]? existingSalt = null)
-        {
-            var salt = existingSalt ?? RandomNumberGenerator.GetBytes(SaltSize);
-
-            using var kdf = new Rfc2898DeriveBytes(
-                password,
-                salt,
-                Iterations,
-                HashAlgorithmName.SHA256);
-
-            var key = kdf.GetBytes(KeySize / 8);
-            var iv = kdf.GetBytes(IvSize);
-
-            return (key, iv, salt);
-        }
-
         // ── Encrypt ───────────────────────────────────────────────────
 
         public async Task<string> EncryptFileAsync(string inputRelativePath, string password)
@@ -74,30 +46,7 @@ namespace AutoSysAdmin.Application.Services
                 if (!File.Exists(inputPath))
                     throw new FileNotFoundException("Source file not found.", inputRelativePath);
 
-                var (key, iv, salt) = DeriveKeyAndIv(password);
-
-                await using var inputStream = new FileStream(inputPath, FileMode.Open, FileAccess.Read);
-                await using var outputStream = new FileStream(outputPath, FileMode.Create, FileAccess.Write);
-
-                // File format: [MAGIC(4)] [SALT(16)] [IV(16)] [CIPHERTEXT...]
-                var magic = Encoding.ASCII.GetBytes("ASAE"); // AutoSysAdmin Encrypted
-                await outputStream.WriteAsync(magic);
-                await outputStream.WriteAsync(salt);
-                await outputStream.WriteAsync(iv);
-
-                using var aes = Aes.Create();
-                aes.KeySize = KeySize;
-                aes.BlockSize = BlockSize;
-                aes.Mode = CipherMode.CBC;
-                aes.Padding = PaddingMode.PKCS7;
-                aes.Key = key;
-                aes.IV = iv;
-
-                await using var cryptoStream = new CryptoStream(
-                    outputStream, aes.CreateEncryptor(), CryptoStreamMode.Write);
-
-                await inputStream.CopyToAsync(cryptoStream);
-                await cryptoStream.FlushFinalBlockAsync();
+                await EncryptedFileFormat.EncryptAsync(inputPath, outputPath, password);
 
                 var outputSize = new FileInfo(outputPath).Length;
 
@@ -121,8 +70,6 @@ namespace AutoSysAdmin.Application.Services
             }
             catch (Exception ex)
             {
-                if (File.Exists(outputPath)) File.Delete(outputPath);
-
                 await _uow.EncryptionRecords.AddAsync(new EncryptionRecord
                 {
                     OriginalFileName = fileName,
@@ -147,7 +94,7 @@ namespace AutoSysAdmin.Application.Services
 
         // ── Decrypt ───────────────────────────────────────────────────
 
-        public async Task<string> DecryptFileAsync(string inputRelativePath, string password)
+        public async Task<string> DecryptFileAsync(string inputRelativePath, string password, bool legacyFormat = false)
         {
             var inputPath = Resolve(inputRelativePath);
             var fileName = Path.GetFileName(inputPath);
@@ -165,38 +112,7 @@ namespace AutoSysAdmin.Application.Services
                 if (!File.Exists(inputPath))
                     throw new FileNotFoundException("Encrypted file not found.", inputRelativePath);
 
-                await using var inputStream = new FileStream(inputPath, FileMode.Open, FileAccess.Read);
-                await using var outputStream = new FileStream(outputPath, FileMode.Create, FileAccess.Write);
-
-                // Read and validate magic bytes
-                var magic = new byte[4];
-                await inputStream.ReadExactlyAsync(magic);
-                if (Encoding.ASCII.GetString(magic) != "ASAE")
-                    throw new InvalidDataException(
-                        "This file was not encrypted by AutoSysAdmin or the file is corrupted.");
-
-                // Read salt and derive key
-                var salt = new byte[SaltSize];
-                await inputStream.ReadExactlyAsync(salt);
-
-                var (key, iv, _) = DeriveKeyAndIv(password, salt);
-
-                // Read IV from file
-                var storedIv = new byte[IvSize];
-                await inputStream.ReadExactlyAsync(storedIv);
-
-                using var aes = Aes.Create();
-                aes.KeySize = KeySize;
-                aes.BlockSize = BlockSize;
-                aes.Mode = CipherMode.CBC;
-                aes.Padding = PaddingMode.PKCS7;
-                aes.Key = key;
-                aes.IV = storedIv;
-
-                await using var cryptoStream = new CryptoStream(
-                    inputStream, aes.CreateDecryptor(), CryptoStreamMode.Read);
-
-                await cryptoStream.CopyToAsync(outputStream);
+                await EncryptedFileFormat.DecryptAsync(inputPath, outputPath, password, legacyFormat);
 
                 var outputSize = new FileInfo(outputPath).Length;
 
@@ -219,8 +135,6 @@ namespace AutoSysAdmin.Application.Services
             }
             catch (Exception ex)
             {
-                if (File.Exists(outputPath)) File.Delete(outputPath);
-
                 await _uow.EncryptionRecords.AddAsync(new EncryptionRecord
                 {
                     OriginalFileName = fileName,

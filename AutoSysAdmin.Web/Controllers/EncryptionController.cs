@@ -63,7 +63,7 @@ namespace AutoSysAdmin.Web.Controllers
 
         [HttpPost]
         [ValidateAntiForgeryToken]
-        public async Task<IActionResult> Decrypt(string filePath, string password)
+        public async Task<IActionResult> Decrypt(string filePath, string password, bool legacyFormat = false)
         {
             if (string.IsNullOrWhiteSpace(filePath))
             {
@@ -79,7 +79,7 @@ namespace AutoSysAdmin.Web.Controllers
 
             try
             {
-                var outputRel = await _encService.DecryptFileAsync(filePath, password);
+                var outputRel = await _encService.DecryptFileAsync(filePath, password, legacyFormat);
                 TempData["Success"] =
                     $"File decrypted successfully. Output: {System.IO.Path.GetFileName(outputRel)}";
             }
