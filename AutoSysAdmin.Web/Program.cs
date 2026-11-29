@@ -5,6 +5,7 @@ using AutoSysAdmin.Infrastructure.UnitOfWork;
 using Hangfire;
 using Hangfire.SqlServer;
 using Microsoft.EntityFrameworkCore;
+using System.Net;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -43,6 +44,21 @@ if (!app.Environment.IsDevelopment())
     app.UseExceptionHandler("/Home/Error");
     app.UseHsts();
 }
+
+app.Use(async (context, next) =>
+{
+    var remote = context.Connection.RemoteIpAddress;
+    if (remote?.IsIPv4MappedToIPv6 == true)
+        remote = remote.MapToIPv4();
+
+    if (remote is null || !IPAddress.IsLoopback(remote))
+    {
+        context.Response.StatusCode = StatusCodes.Status403Forbidden;
+        return;
+    }
+
+    await next(context);
+});
 
 app.UseHttpsRedirection();
 app.UseStaticFiles();

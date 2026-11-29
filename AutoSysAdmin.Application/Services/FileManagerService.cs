@@ -1,65 +1,47 @@
 ﻿using AutoSysAdmin.Application.DTOs;
 using AutoSysAdmin.Application.Interfaces;
 using AutoSysAdmin.Core.Enums;
-using Microsoft.Extensions.Hosting;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.Configuration;
 
 namespace AutoSysAdmin.Application.Services
 {
     public class FileManagerService : IFileManagerService
     {
-        private readonly string _rootPath;
+        private readonly ManagedFileStorage _storage;
         private readonly IOperationLogService _logService;
 
         public FileManagerService(
-            IHostEnvironment env,
+            IWebHostEnvironment env,
             IConfiguration config,
             IOperationLogService logService)
         {
             _logService = logService;
 
-            var relativePath = config["FileStorage:RootPath"] ?? "wwwroot/uploads";
-
-            // Support both absolute and wwwroot-relative paths
-            _rootPath = Path.IsPathRooted(relativePath)
-                ? relativePath
-                : Path.Combine(env.ContentRootPath, relativePath);
-
-            Directory.CreateDirectory(_rootPath);
+            _storage = new ManagedFileStorage(env, config);
         }
 
-        // ── Path Helpers ──────────────────────────────────────────────
-
-        private string Resolve(string? relativePath)
-        {
-            if (string.IsNullOrWhiteSpace(relativePath))
-                return _rootPath;
-
-            var full = Path.GetFullPath(Path.Combine(_rootPath, relativePath));
-
-            if (!full.StartsWith(_rootPath, StringComparison.OrdinalIgnoreCase))
-                throw new UnauthorizedAccessException("Access denied: path traversal detected.");
-
-            return full;
-        }
+        private string Resolve(string? relativePath, bool allowRoot = false)
+            => _storage.Resolve(relativePath, allowRoot);
 
         public string GetFileName(string relativePath)
             => Path.GetFileName(relativePath);
 
         private string ToRelative(string fullPath)
-            => Path.GetRelativePath(_rootPath, fullPath);
+            => _storage.Relative(fullPath);
 
         // ── Core Operations ───────────────────────────────────────────
 
         public async Task<IEnumerable<FileItemDto>> GetContentsAsync(string? relativePath)
         {
-            var fullPath = Resolve(relativePath);
+            var fullPath = Resolve(relativePath, allowRoot: true);
             var items = new List<FileItemDto>();
 
             // Directories first
             foreach (var dir in Directory.GetDirectories(fullPath).OrderBy(x => x))
             {
                 var info = new DirectoryInfo(dir);
+                if ((info.Attributes & FileAttributes.ReparsePoint) != 0) continue;
                 items.Add(new FileItemDto
                 {
                     Name = info.Name,
@@ -73,6 +55,7 @@ namespace AutoSysAdmin.Application.Services
             foreach (var file in Directory.GetFiles(fullPath).OrderBy(x => x))
             {
                 var info = new FileInfo(file);
+                if ((info.Attributes & FileAttributes.ReparsePoint) != 0) continue;
                 items.Add(new FileItemDto
                 {
                     Name = info.Name,
@@ -89,8 +72,8 @@ namespace AutoSysAdmin.Application.Services
 
         public async Task UploadFileAsync(string? destinationRelativePath, Stream fileStream, string fileName)
         {
-            var destFolder = Resolve(destinationRelativePath);
-            var destFile = Path.Combine(destFolder, Path.GetFileName(fileName)); // sanitise
+            var destFolder = Resolve(destinationRelativePath, allowRoot: true);
+            var destFile = _storage.Child(destFolder, Path.GetFileName(fileName));
 
             await using var fs = new FileStream(destFile, FileMode.Create);
             await fileStream.CopyToAsync(fs);
@@ -107,6 +90,7 @@ namespace AutoSysAdmin.Application.Services
 
             if (Directory.Exists(fullPath))
             {
+                ManagedFileStorage.CheckTree(fullPath);
                 Directory.Delete(fullPath, recursive: true);
                 await _logService.LogAsync(OperationType.FolderDelete,
                     $"Deleted folder: {Path.GetFileName(fullPath)}", relativePath);
@@ -126,15 +110,13 @@ namespace AutoSysAdmin.Application.Services
         public async Task CopyAsync(string sourceRelativePath, string destinationRelativePath)
         {
             var source = Resolve(sourceRelativePath);
-            var dest = Resolve(string.IsNullOrWhiteSpace(destinationRelativePath)
-                ? ""
-                : destinationRelativePath);
+            var dest = Resolve(destinationRelativePath, allowRoot: true);
 
             if (File.Exists(source))
             {
                 // If dest is a folder, place file inside it; otherwise treat dest as full target path
                 var target = Directory.Exists(dest)
-                    ? Path.Combine(dest, Path.GetFileName(source))
+                    ? _storage.Child(dest, Path.GetFileName(source))
                     : dest;
 
                 File.Copy(source, target, overwrite: true);
@@ -144,6 +126,10 @@ namespace AutoSysAdmin.Application.Services
             }
             else if (Directory.Exists(source))
             {
+                if (ManagedFileStorage.Contains(source, dest))
+                    throw new IOException("Choose a destination outside the source folder.");
+
+                ManagedFileStorage.CheckTree(source);
                 CopyDirectory(source, dest);
                 await _logService.LogAsync(OperationType.FileCopy,
                     $"Copied folder: {Path.GetFileName(source)} → {destinationRelativePath}",
@@ -158,14 +144,12 @@ namespace AutoSysAdmin.Application.Services
         public async Task MoveAsync(string sourceRelativePath, string destinationRelativePath)
         {
             var source = Resolve(sourceRelativePath);
-            var dest = Resolve(string.IsNullOrWhiteSpace(destinationRelativePath)
-                ? ""
-                : destinationRelativePath);
+            var dest = Resolve(destinationRelativePath, allowRoot: true);
 
             if (File.Exists(source))
             {
                 var target = Directory.Exists(dest)
-                    ? Path.Combine(dest, Path.GetFileName(source))
+                    ? _storage.Child(dest, Path.GetFileName(source))
                     : dest;
 
                 File.Move(source, target);
@@ -175,6 +159,7 @@ namespace AutoSysAdmin.Application.Services
             }
             else if (Directory.Exists(source))
             {
+                ManagedFileStorage.CheckTree(source);
                 Directory.Move(source, dest);
                 await _logService.LogAsync(OperationType.FileMove,
                     $"Moved folder: {Path.GetFileName(source)} → {destinationRelativePath}",
@@ -188,8 +173,8 @@ namespace AutoSysAdmin.Application.Services
 
         public async Task CreateFolderAsync(string? parentRelativePath, string folderName)
         {
-            var parent = Resolve(parentRelativePath);
-            var newFolder = Path.Combine(parent, folderName);
+            var parent = Resolve(parentRelativePath, allowRoot: true);
+            var newFolder = _storage.Child(parent, folderName);
             Directory.CreateDirectory(newFolder);
 
             await _logService.LogAsync(OperationType.FolderCreate,
@@ -214,15 +199,15 @@ namespace AutoSysAdmin.Application.Services
 
         // ── Private Helpers ───────────────────────────────────────────
 
-        private static void CopyDirectory(string source, string dest)
+        private void CopyDirectory(string source, string dest)
         {
             Directory.CreateDirectory(dest);
 
             foreach (var file in Directory.GetFiles(source))
-                File.Copy(file, Path.Combine(dest, Path.GetFileName(file)), overwrite: true);
+                File.Copy(file, _storage.Child(dest, Path.GetFileName(file)), overwrite: true);
 
             foreach (var dir in Directory.GetDirectories(source))
-                CopyDirectory(dir, Path.Combine(dest, Path.GetFileName(dir)));
+                CopyDirectory(dir, _storage.Child(dest, Path.GetFileName(dir)));
         }
     }
 }

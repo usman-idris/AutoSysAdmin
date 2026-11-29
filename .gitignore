@@ -361,3 +361,6 @@ MigrationBackup/
 
 # Fody - auto-generated XML schema
 FodyWeavers.xsd
+# Local AutoSysAdmin managed files
+/AutoSysAdmin.Web/App_Data/managed-files/
+/AutoSysAdmin.Web/wwwroot/uploads/

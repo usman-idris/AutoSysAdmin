@@ -7,10 +7,10 @@ An ASP.NET Core MVC project for experimenting with system-administration tools. 
 - File browsing and file operations within a configured storage root.
 - Password-based file encryption and decryption operations.
 - Log analysis using a supplied regular-expression pattern.
-- Operation logging and scheduled-task services.
+- Operation logging. The scheduler service is a stub.
 - Entity Framework Core persistence and Hangfire SQL Server integration.
 
-These capabilities are based on the services and controllers present in the repository. They have not been independently tested or security-reviewed. Do not treat this project as a security product or expose it to untrusted users.
+AutoSysAdmin is a single-user local demo. Run it on a trusted machine with disposable files. Keep it off shared servers, reverse proxies, and public networks. The file-encryption format uses legacy AES-CBC without authentication.
 
 ## Technology
 
@@ -21,6 +21,10 @@ These capabilities are based on the services and controllers present in the repo
 ## Configuration
 
 The web project reads database settings named `DefaultConnection` and `HangfireConnection`, and file storage configuration under `FileStorage:RootPath`. Supply local values through user secrets or an untracked local settings file. Never commit passwords, connection strings, or encryption passwords.
+
+Managed files live under `AutoSysAdmin.Web/App_Data/managed-files` by default. Set `FileStorage:RootPath` to a dedicated directory outside the web root if needed. Keep it writable only by your trusted local account. Symbolic links and Windows reparse points are rejected during file operations.
+
+If you used an older checkout, stop the app and move any files you want to keep out of `AutoSysAdmin.Web/wwwroot/uploads` into the new managed directory before restarting. Files left under the old web-root directory can still be served locally as static content.
 
 At startup, the web project applies EF Core migrations to the configured application database. Use a disposable local database for evaluation unless you have reviewed the migration and deployment behavior.
 
@@ -33,7 +37,7 @@ dotnet restore AutoSysAdmin.slnx
 dotnet run --project AutoSysAdmin.Web/AutoSysAdmin.Web.csproj
 ```
 
-These commands were not run during this review. A security review is required before any deployment beyond a trusted local development environment.
+Open the localhost URL printed by the app. The demo accepts requests from loopback addresses and assumes a single trusted local operator.
 
 ## Solution layout
 
