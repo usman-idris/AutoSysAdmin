@@ -51,4 +51,4 @@ AutoSysAdmin.Web/
 
 ## License
 
-`LICENSE.txt` contains MIT license text, but its copyright year and holder remain placeholders. Complete and verify those fields before relying on it for distribution.
+The original project code is available under the [MIT License](LICENSE.txt). Bundled frontend libraries retain their own license notices under [`AutoSysAdmin.Web/wwwroot/lib/`](AutoSysAdmin.Web/wwwroot/lib/).
